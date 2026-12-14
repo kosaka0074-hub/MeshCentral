@@ -3275,6 +3275,7 @@
         function onStateChanged(server, state, prevState, errorCode) {
             if (state == 0) {
                 // Control web socket disconnected
+                stopAllTransfers(); // Logged out or the session ended
                 setDialogMode(0); // Close any dialog boxes if present
                 go(0); // Go to disconnection panel
 
@@ -3494,9 +3495,18 @@
         }
 
         function setSessionActivity() { sessionActivity = Date.now(); QH('idleTimeoutNotify', ''); }
+        // Drop every file transfer, running or waiting: the user logs out or the session times out
+        function stopAllTransfers() { if (fileCommander != null) { fileCommander.stopAll(); } }
+        // A click on any logout link drops the transfers first
+        document.addEventListener('click', function (e) {
+            var a = (e.target && e.target.closest) ? e.target.closest('a[href]') : null;
+            if (a && /(^|\/)logout(\?|$)/.test(a.getAttribute('href'))) { stopAllTransfers(); }
+        }, true);
+
         function checkIdleSessionTimeout() {
             var delta = (Date.now() - sessionActivity);
             if (delta > serverinfo.timeout) {
+                stopAllTransfers();
                 if (desktop != null) { // Disconnect remote desktop
                     desktop.Stop();
                     webRtcDesktopReset();
@@ -15024,6 +15034,14 @@
                     return filetree;
                 },
                 serverSend: function (x) { meshserver.send(x); },
+                // The agent takes one upload and one download at a time: the commander waits while the Files tab uses the connection
+                slotBusy: function (kind) {
+                    if (files == null) return false;
+                    var list = (kind == 'up') ? files.xferUploads : files.xferDownloads; // Transfers of the Files tab on this connection, the first one runs
+                    return (list != null) && (list.length > 0) && !list[0].t.waiting;
+                },
+                // The transfers tray at the bottom right, when this page has one
+                xfer: (typeof xferAdd == 'function') ? { add: xferAdd, progress: xferProgress, end: xferEnd, update: xferUpdate } : null,
                 deviceConfig: function () { return (filesNode != null) ? filesNode.filecommander : null; }, // This device's own locations, set below
                 canEditDevice: function () { return (filesNode != null) && ((GetNodeRights(filesNode) & 4) != 0); }, // MESHRIGHT_MANAGECOMPUTERS, as the server checks
                 saveDeviceConfig: function (settings) {
@@ -22781,6 +22799,7 @@
                 case 'account': go(2); break;
                 case 'logout':
                     if (logoutControls && logoutControls.logoutUrl) {
+                        stopAllTransfers();
                         window.location.href = logoutControls.logoutUrl;
                     }
                     break;
