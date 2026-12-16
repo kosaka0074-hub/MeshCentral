@@ -2590,6 +2590,14 @@ function getDropTarget(x, y, display, mode, func, trace) {
     y = ((typeof y == 'number') && (y >= 0)) ? Math.floor(y) : -1;
     display = (typeof display == 'number') ? Math.floor(display) : 0;
     try {
+        if ((process.platform == 'win32') && (find == false)) {
+            // Desktop and Downloads modes: read the user's shell folders from the registry, no need to start a helper as the user
+            var ufolders = getWindowsUserFolders();
+            if (ufolders != null) {
+                step('user folders ' + JSON.stringify(ufolders));
+                if (pick(null, ufolders.desktop, ufolders.downloads, null)) return;
+            }
+        }
         if (process.platform == 'win32') {
             // Runs as the logged in user, prints base64 values between \x02 and \x03: folder for the drop, desktop folder, downloads folder, note
             var ps = [
@@ -2762,6 +2770,31 @@ function getDropTarget(x, y, display, mode, func, trace) {
         var downloads = (process.platform == 'win32') ? getWindowsDownloadsFolder() : null;
         if (downloads && (mode != 'desktop')) { reply(downloads, 'downloads', 'Folder lookup failed: ' + ex); } else { reply(null, null, null, 'Folder lookup failed: ' + ex); }
     }
+}
+
+// Desktop and Downloads folders of the logged in Windows user, from their profile and shell folders in the registry. Null if not found.
+function getWindowsUserFolders() {
+    try {
+        var user = require('user-sessions').getUsername(require('user-sessions').consoleUid());
+        if (!user) return null;
+        var reg = require('win-registry'), key = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList';
+        var profiles = reg.QueryKey(reg.HKEY.LocalMachine, key);
+        for (var i in profiles.subkeys) {
+            var p = null, sid = profiles.subkeys[i];
+            try { p = reg.QueryKey(reg.HKEY.LocalMachine, key + '\\' + sid, 'ProfileImagePath'); } catch (ex) { }
+            if (typeof p != 'string') continue;
+            p = p.split('%SystemDrive%').join(process.env['SystemDrive'] || 'C:');
+            if ((p.toLowerCase().endsWith('\\' + user.toLowerCase()) == false) || (fs.existsSync(p) == false)) continue;
+            var folder = function (name, valueName) {
+                var v = null;
+                try { v = reg.QueryKey(reg.HKEY.Users, sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders', valueName); } catch (ex) { }
+                if (typeof v == 'string') { v = v.split('%USERPROFILE%').join(p).split('%userprofile%').join(p); if ((v.indexOf('%') == -1) && fs.existsSync(v)) { return v; } }
+                return fs.existsSync(p + '\\' + name) ? (p + '\\' + name) : null;
+            };
+            return { profile: p, desktop: folder('Desktop', 'Desktop'), downloads: folder('Downloads', '{374DE290-123F-4565-9164-39C4925E467B}') };
+        }
+    } catch (ex) { }
+    return null;
 }
 
 // Downloads folder of the logged in Windows user, found from their profile folder in the registry. Null if not found.
