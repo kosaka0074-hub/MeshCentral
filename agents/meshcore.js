@@ -2579,7 +2579,11 @@ function getDropTarget(x, y, display, mode, func, trace) {
         }
         return false;
     }
-    lookup.timer = setTimeout(function () { reply(null, null, null, 'The folder lookup timed out'); }, 30000); // Give up if the helper hangs
+    lookup.timer = setTimeout(function () {
+        lookup.timer = null; // The timer has fired, clearing it again in reply() throws (timers.clearTimeout(): Invalid Parameter) and no reply is sent
+        try { if ((lookup.child != null) && (typeof lookup.child.close == 'function')) { lookup.child.close(); } else if ((lookup.child != null) && (typeof lookup.child.kill == 'function')) { lookup.child.kill(); } } catch (ex) { }
+        reply(null, null, null, 'The folder lookup timed out');
+    }, 15000); // Give up if the helper hangs, the browser then falls back to the user's Downloads folder
     step('start, mode ' + mode + ', point ' + x + ',' + y + ', display ' + display);
     var find = ((mode != 'desktop') && (mode != 'downloads'));
     x = ((typeof x == 'number') && (x >= 0)) ? Math.floor(x) : -1;
