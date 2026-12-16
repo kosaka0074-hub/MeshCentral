@@ -2693,7 +2693,12 @@ function getDropTarget(x, y, display, mode, func, trace) {
                         try { dispatcher.close(); } catch (ex) { }
                         finishWindows(dout, '', 'user helper');
                     };
-                    sock.on('data', function (c) { dout += c.toString(); });
+                    sock.on('data', function (c) {
+                        dout += c.toString();
+                        // The win-userdispatch stream does not always end when the helper exits, finish as soon as the whole answer (between \x02 and \x03) is in
+                        var a = dout.indexOf('\x02');
+                        if ((a >= 0) && (dout.indexOf('\x03', a) >= 0)) { dend(); }
+                    });
                     sock.on('end', dend);
                     sock.on('close', dend);
                     sock.on('error', dend);
